@@ -1,46 +1,122 @@
+
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import EventRegistration from "@/models/EventRegistration";
 import Attendance from "@/models/Attendance";
 import { getEventConfig } from "@/lib/eventRegistrations";
-
+import {
+  ATTENDANCE_RADIUS_METERS,
+  getDistanceFromVenueInMeters,
+} from "@/lib/geo";
 export async function POST(req: Request) {
   try {
-    const { event, email, rollNo, name, rating, feedback, lat, lng, deviceId } =
-      await req.json();
+    const {
+      event,
+      email,
+      rollNo,
+      name,
+      rating,
+      feedback,
+      lat,
+      lng,
+      deviceId,
+    } = await req.json();
 
-    const eventConfig = getEventConfig(event);
-    if (!eventConfig) {
-      return NextResponse.json({ error: "Invalid event." }, { status: 400 });
-    }
-    if (!eventConfig.attendanceOpen) {
-      return NextResponse.json({ error: "Attendance submission is now closed for this event." }, { status: 403 })
-    }
-    
-    if (!deviceId) {
+    // Verify required attendance details
+    if (
+      typeof event !== "string" ||
+      !event.trim() ||
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof rollNo !== "string" ||
+      !rollNo.trim() ||
+      typeof name !== "string" ||
+      !name.trim()
+    ) {
       return NextResponse.json(
-        { error: "Location and Device verification required." },
+        { error: "Invalid attendance details." },
         { status: 400 }
       );
     }
 
-    // 1. Verify Geofence (Within 50 meters)
-    // const distance = getDistanceFromVenueInMeters(lat, lng);
-    // if (distance > 50) {
-    //   return NextResponse.json(
-    //     {
-    //       error: `You are ${(distance).toFixed(0)}m away from the venue. You must be within 50m to mark attendance.`,
-    //     },
-    //     { status: 403 }
-    //   );
-    // }
+    const eventConfig = getEventConfig(event);
+
+    if (!eventConfig) {
+      return NextResponse.json(
+        { error: "Invalid event." },
+        { status: 400 }
+      );
+    }
+
+    if (!eventConfig.attendanceOpen || !eventConfig.attendanceSessionId) {
+      return NextResponse.json(
+        {
+          error: "Attendance submission is now closed for this event.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const sessionId = eventConfig.attendanceSessionId;
+
+    // Verify device identification
+    if (
+      typeof deviceId !== "string" ||
+      !deviceId.trim() ||
+      deviceId.startsWith("dev_")
+    ) {
+      return NextResponse.json(
+        { error: "Device verification required." },
+        { status: 400 }
+      );
+    }
+
+    // Validate browser geolocation coordinates
+    if (
+      typeof lat !== "number" ||
+      typeof lng !== "number" ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      return NextResponse.json(
+        { error: "Valid location coordinates are required." },
+        { status: 400 }
+      );
+    }
+
+    // Verify geofence using the configured attendance radius
+    const MAX_DISTANCE_METERS = ATTENDANCE_RADIUS_METERS;
+    const distance = getDistanceFromVenueInMeters(lat, lng);
+
+    if (!Number.isFinite(distance)) {
+      return NextResponse.json(
+        { error: "Unable to verify your location." },
+        { status: 400 }
+      );
+    }
+
+    if (distance > MAX_DISTANCE_METERS) {
+      return NextResponse.json(
+        {
+          error: `You are ${distance.toFixed(0)}m away from the venue. You must be within ${MAX_DISTANCE_METERS}m to mark attendance.`,
+        },
+        { status: 403 }
+      );
+    }
 
     await connectDB();
 
-    // 2. Verify Registration Exists
+    const normalizedEvent = event.toLowerCase();
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Verify registration exists
     const isRegistered = await EventRegistration.findOne({
-      event: event.toLowerCase(),
-      email: email.toLowerCase(),
+      event: normalizedEvent,
+      email: normalizedEmail,
     });
 
     if (!isRegistered) {
@@ -50,33 +126,41 @@ export async function POST(req: Request) {
       );
     }
 
-    // 3. Prevent Duplicate Submissions (Device & Email)
+    // Prevent duplicate submissions within the current session
     const existingSubmission = await Attendance.findOne({
-      event: event.toLowerCase(),
-      $or: [{ email: email.toLowerCase() }, { deviceId }],
+      event: normalizedEvent,
+      sessionId,
+      $or: [
+        { email: normalizedEmail },
+        { deviceId },
+      ],
     });
 
     if (existingSubmission) {
-      if (existingSubmission.email === email.toLowerCase()) {
+      if (existingSubmission.email === normalizedEmail) {
         return NextResponse.json(
           { error: "Attendance already marked for this email." },
           { status: 409 }
         );
       }
+
       return NextResponse.json(
-        { error: "Attendance has already been recorded from this device." },
+        {
+          error: "Attendance has already been recorded from this device.",
+        },
         { status: 409 }
       );
     }
 
-    // 4. Record Attendance
+    // Record verified attendance
     await Attendance.create({
-      event: event.toLowerCase(),
-      email: email.toLowerCase(),
-      rollNo: rollNo.toUpperCase(),
-      name,
+      event: normalizedEvent,
+      sessionId,
+      email: normalizedEmail,
+      rollNo: rollNo.trim().toUpperCase(),
+      name: name.trim(),
       deviceId,
-      distanceFromVenue: 20,
+      distanceFromVenue: distance,
       rating: Number(rating),
       feedback,
     });
@@ -89,6 +173,7 @@ export async function POST(req: Request) {
         { status: 409 }
       );
     }
+
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

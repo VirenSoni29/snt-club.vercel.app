@@ -40,6 +40,7 @@ type Props = {
 export default function EventAttendanceForm({ event, title }: Props) {
   const [form, setForm] = useState<FormState>(initialForm);
   const [deviceId, setDeviceId] = useState<string>('');
+  const [deviceError, setDeviceError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -48,11 +49,41 @@ export default function EventAttendanceForm({ event, title }: Props) {
       .then((fp) => fp.get())
       .then((result) => setDeviceId(result.visitorId))
       .catch(() => {
-        const fallbackId = 'dev_' + Math.random().toString(36).substring(2, 15);
-        setDeviceId(fallbackId);
+        setDeviceError(true);
       });
   }, []);
+  const getCurrentLocation = (): Promise<GeolocationPosition> => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error('Geolocation is not supported by your browser.'));
+        return;
+      }
 
+      navigator.geolocation.getCurrentPosition(
+        resolve,
+        (error) => {
+          switch (error.code) {
+            case 1:
+              reject(new Error('Location permission denied. Please enable location access.'));
+              break;
+            case 2:
+              reject(new Error('Unable to determine your location.'));
+              break;
+            case 3:
+              reject(new Error('Location request timed out. Please try again.'));
+              break;
+            default:
+              reject(new Error('Unable to verify your location.'));
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 20000,
+          maximumAge: 0,
+        }
+      );
+    });
+  };
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
   ) => {
@@ -66,23 +97,37 @@ export default function EventAttendanceForm({ event, title }: Props) {
     if (!form.rollNo.trim()) return 'Please enter your roll number';
     if (!form.rating) return 'Please select a session rating';
     if (!form.feedback) return 'Please give us some feedback';
-    if (!deviceId) return 'Initializing device check... please wait a moment';
+    if (deviceError)
+      return 'Device verification failed. Please refresh the page and try again';
+
+    if (!deviceId)
+      return 'Initializing device check... please wait a moment';
     return null;
   };
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (loading || submitted) return;
+
     const error = validate();
+
     if (error) {
       toast.error(error);
       return;
     }
 
     setLoading(true);
-    const t = toast.loading('Marking attendance...');
+    const t = toast.loading('Verifying your location...');
 
     try {
+      const position = await getCurrentLocation();
+
+      const { latitude, longitude } = position.coords;
+
+      toast.loading('Marking attendance...', { id: t });
+
       const res = await fetch('/api/z9x4p7/r3mk8nt6', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -94,6 +139,8 @@ export default function EventAttendanceForm({ event, title }: Props) {
           rating: Number(form.rating),
           feedback: form.feedback.trim(),
           deviceId,
+          lat: latitude,
+          lng: longitude,
         }),
       });
 
@@ -106,12 +153,18 @@ export default function EventAttendanceForm({ event, title }: Props) {
       } else {
         toast.error(data.error || 'Failed to submit attendance', { id: t });
       }
-    } catch {
-      toast.error('Network error. Please try again.', { id: t });
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : 'Unable to submit attendance. Please try again.',
+        { id: t }
+      );
     } finally {
       setLoading(false);
     }
   };
+
 
   const inputClass =
     'w-full rounded-lg border-2 border-[#0A146E]/20 bg-white px-4 py-3 text-[#0A146E] outline-none transition focus:border-[#0A146E] placeholder:text-[#0A146E]/40';
