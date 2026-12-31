@@ -13,6 +13,9 @@
  * @property {string} eventDate
  * @property {string} eventTime
  * @property {string} eventVenue
+ * @property {'offline'|'online'|'hybrid'} eventMode
+ * @property {string} [attendanceSessionId] - Stable identifier for the current offline session of a multi-day event.
+ * @property {string} [attendanceStartDateTime] - Attendance opening time for the current offline session of a multi-day event.
  */
 
 
@@ -115,6 +118,7 @@ const eventDetails = [
     eventDate: 'September 20, 2026',
     eventTime: '4:00 PM - 5:00 PM',
     eventVenue: 'Online Mode',
+    eventMode: 'online',
   },
 
   {
@@ -129,6 +133,7 @@ const eventDetails = [
     eventDate: 'October 10, 2026',
     eventTime: '2 PM - 3 PM',
     eventVenue: '4F-L4, Civil Block',
+    eventMode: 'offline',
   },
 
   {
@@ -143,6 +148,7 @@ const eventDetails = [
     eventDate: 'October 28, 2026',
     eventTime: '2 PM - 3 PM',
     eventVenue: '4F-L4, Civil Block',
+    eventMode: 'offline',
   },
   {
     eventName: 'C Bootcamp',
@@ -156,6 +162,9 @@ const eventDetails = [
     eventDate: 'Every Wednesday & Saturday',
     eventTime: '2 PM - 3 PM (Wed) & 6 PM - 7 PM (Sat)',
     eventVenue: 'Offline on Wednesdays & Online on Saturdays',
+    eventMode: 'hybrid',
+    attendanceSessionId: '2026-09-16',
+    attendanceStartDateTime: '2026-09-16T13:30:00+05:30',
   },
   {
     eventName: 'Aarambh 2026',
@@ -169,7 +178,11 @@ const eventDetails = [
     eventDate: 'September 1, 2026',
     eventTime: '1:30 PM - 3:00 PM',
     eventVenue: 'JC Bose Seminar Hall, Civil Block',
-  }
+    eventMode: 'offline',
+  },
+
+
+
   // {
   //   eventName: 'Design Workshop',
   //   eventDesc: 'The Science & Technology Club presents a hands-on Design Workshop to explore creativity and innovation.',

@@ -13,6 +13,8 @@ export type EventConfig = {
   formattedDate?: string;
   formattedTime?: string;
   venue?: string;
+  eventMode?: 'offline' | 'online' | 'hybrid';
+  attendanceSessionId?: string;
 
   registrationOpen: boolean;
   started: boolean;
@@ -51,7 +53,27 @@ function buildEventConfig(e: any): EventConfig {
   const ended = !!endDateTime && now >= endDateTime;
 
   const registrationOpen = !!registrationDeadline && now < registrationDeadline;
-  const attendanceOpen = !!startDateTime && !!attendanceDeadline && now >= startDateTime && now < attendanceDeadline;
+
+  const attendanceSessionId =
+    e.eventMode === 'offline'
+      ? 'single'
+      : e.eventMode === 'hybrid'
+        ? e.attendanceSessionId?.trim()
+        : undefined;
+
+  const attendanceStartDateTime =
+    e.eventMode === 'hybrid'
+      ? e.attendanceStartDateTime
+        ? new Date(e.attendanceStartDateTime)
+        : null
+      : startDateTime;
+
+  const attendanceOpen =
+    !!attendanceSessionId &&
+    !!attendanceStartDateTime &&
+    !!attendanceDeadline &&
+    now >= attendanceStartDateTime &&
+    now < attendanceDeadline;
 
   return {
     slug: slugFromLink(e.eventRegLink),
@@ -63,6 +85,8 @@ function buildEventConfig(e: any): EventConfig {
     formattedDate: e.eventDate || "Date announced soon",
     formattedTime: e.eventTime || "Time announced soon",
     venue: e.eventVenue || "SKIT Campus, Jaipur",
+    eventMode: e.eventMode,
+    attendanceSessionId,
     registrationOpen,
     started,
     ended,

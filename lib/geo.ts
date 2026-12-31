@@ -1,4 +1,5 @@
 // Calculates exact distance in meters between two GPS coordinates
+export const ATTENDANCE_RADIUS_METERS = 200;
 export function getDistanceFromVenueInMeters(
   lat1: number,
   lon1: number,
